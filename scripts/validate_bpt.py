@@ -151,6 +151,7 @@ def validate(tpl):
     с текущими поломками нельзя.
     """
     ctx = collect(tpl)
+    variable_names = ctx["variables"] | ctx["parameters"]
     out = []
 
     def add(level, code, path, active, msg):
@@ -188,10 +189,10 @@ def validate(tpl):
             continue
 
         if src == "Variable":
-            nm = strip_legacy(body, ctx["variables"])
-            if nm not in ctx["variables"]:
+            nm = strip_legacy(body, variable_names)
+            if nm not in variable_names:
                 add("ERROR", "UNDECLARED_VAR", path, active,
-                    f"{where}переменная {nm} не объявлена в VARIABLES")
+                    f"{where}имя {nm} не объявлено в VARIABLES или PARAMETERS")
         elif src == "Constant":
             nm = strip_legacy(body, ctx["constants"])
             if nm not in ctx["constants"]:
@@ -227,24 +228,33 @@ def validate(tpl):
                     f"условие ссылается на активити {obj}, которой нет в шаблоне")
 
     # --- переходы машины состояний
-    if roots(tpl)[0].get("Type") == "StateMachineWorkflowActivity":
-        initial = (roots(tpl)[0].get("Properties") or {}).get("InitialStateName")
-        if initial and initial not in ctx["states"]:
-            add("ERROR", "BAD_INITIAL_STATE", "", True,
-                f"InitialStateName={initial} не соответствует ни одному StateActivity")
+    root_path, root, root_active = ctx["nodes"][0]
+    if root.get("Type") == "StateMachineWorkflowActivity":
+        def check_state(properties, key, code, path, active):
+            # Пропуск свойства и пустая строка сохраняют прежнее поведение.
+            # Явный null, boolean, число или массив — неверное имя состояния.
+            if key not in properties:
+                return
+            value = properties[key]
+            if not isinstance(value, str):
+                add("ERROR", code, path, active, f"{key} должен быть строкой")
+            elif value != "" and value not in ctx["states"]:
+                add("ERROR", code, path, active,
+                    f"{key}={value} не соответствует ни одному StateActivity")
+
+        check_state(root.get("Properties") or {}, "InitialStateName",
+                    "BAD_INITIAL_STATE", root_path, root_active)
         for path, node, active in ctx["nodes"]:
             if node.get("Type") == "SetStateActivity":
-                tgt = (node.get("Properties") or {}).get("TargetStateName")
-                if tgt and tgt not in ctx["states"]:
-                    add("ERROR", "BAD_STATE_TARGET", path, active,
-                        f"переход в статус {tgt}, которого нет")
+                check_state(node.get("Properties") or {}, "TargetStateName",
+                            "BAD_STATE_TARGET", path, active)
 
     # --- жизнь переменных и констант
     reads = bare_variable_reads(ctx["nodes"])
     const_reads = set()
     for _, _, _, src, body, _ in iter_expressions(ctx["nodes"]):
         if src == "Variable":
-            reads.add(strip_legacy(body, ctx["variables"]))
+            reads.add(strip_legacy(body, variable_names))
         if src == "Constant":
             const_reads.add(strip_legacy(body, ctx["constants"]))
     writes = variable_writes(ctx["nodes"])
