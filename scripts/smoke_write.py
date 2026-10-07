@@ -2,7 +2,8 @@
 """
 Дымовой тест записи.
 
-Проверяет полный цикл: создание, чтение, правка, конфликт, откат, удаление.
+Проверяет цикл: создание, чтение, правка, конфликт, откат.
+Созданный шаблон после теста нужно удалить вручную.
 
     export BPAGENT_URL=...
     export BPAGENT_TOKEN=...       # нужны права create + read + write
@@ -157,7 +158,8 @@ def main():
 
     if not args.keep and version_id:
         print("\nоткат")
-        restored = run("restore", str(template_id), f"--version={version_id}")
+        restored = run("restore", str(template_id), f"--version={version_id}",
+                       f"--hash={after['hash']}")
         check("откат выполнен", bool(restored.get("backup_version_id")))
 
         back = run("get", str(template_id))

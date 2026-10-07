@@ -18,10 +18,10 @@
     bpagent.py put 2746 --file=tpl.json --comment="починил маршрут"
     bpagent.py restore 2746 --version=17
 
-Запись устроена так, что перепутать шаблон нельзя: `put` сам читает
-текущий хэш, сверяет с тем, что лежит в файле, и только потом шлёт
-If-Match. Если между чтением и записью кто-то правил шаблон в редакторе,
-портал ответит конфликтом, и правка не потеряется.
+`put` сверяет текущий хэш с хэшем из файла и передаёт его в If-Match.
+`restore` получает текущий хэш либо использует явно заданный --hash.
+Модуль 0.3.1 требует If-Match для обеих операций. При конфликте клиент
+останавливается и не повторяет запись с новым хэшем.
 """
 
 import argparse
@@ -34,6 +34,7 @@ import urllib.parse
 import urllib.request
 
 sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
 
 
 class GatewayError(Exception):
@@ -226,7 +227,18 @@ def cmd_put(args):
 
 
 def cmd_restore(args):
-    emit(call("POST", f"/templates/{args.id}/restore", body={"version_id": args.version}))
+    expected = args.expected_hash
+    if expected is None:
+        current = call("GET", f"/templates/{args.id}", {"include": ""})
+        expected = current.get("hash")
+    if not isinstance(expected, str) or not expected.strip():
+        sys.exit("для отката нужен непустой hash из GET или --hash")
+
+    body = {"version_id": args.version}
+    if args.force:
+        body["force"] = True
+    emit(call("POST", f"/templates/{args.id}/restore", body=body,
+              headers={"If-Match": expected}))
 
 
 def cmd_create(args):
@@ -298,6 +310,10 @@ def main():
     p = sub.add_parser("restore")
     p.add_argument("id", type=int)
     p.add_argument("--version", type=int, required=True)
+    p.add_argument("--hash", dest="expected_hash",
+                   help="ожидаемый hash; если не задан, клиент читает текущее состояние")
+    p.add_argument("--force", action="store_true",
+                   help="откатить несмотря на структурные ошибки, с записью обхода в журнал")
     p.set_defaults(func=cmd_restore)
 
     p = sub.add_parser("create")
