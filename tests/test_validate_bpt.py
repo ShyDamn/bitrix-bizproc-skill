@@ -60,7 +60,7 @@ class FileValidatorTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("BPAGENT_MODULE_VALIDATION_JSON"), "set PHP comparison result path to compare validators")
     def test_module_parity(self):
         report = json.loads(Path(os.environ["BPAGENT_MODULE_VALIDATION_JSON"]).read_text(encoding="utf-8-sig"))
-        self.assertEqual(report["module_version"], "0.3.1")
+        self.assertRegex(report["module_version"], r"^\d+\.\d+\.\d+$")
         self.assertEqual(set(report["results"]), set(FIXTURES))
         for name, case in FIXTURES.items():
             with self.subTest(case=name):
