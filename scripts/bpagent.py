@@ -10,6 +10,7 @@
     bpagent.py ping
     bpagent.py list --name=премия
     bpagent.py get 2746 --include=tree > tpl.json
+    bpagent.py graph 2746 --summary
     bpagent.py find 2746 --type=IfElseActivity
     bpagent.py subtree 2746 --path=/0/1/0/5
     bpagent.py validate 2746
@@ -156,6 +157,40 @@ def cmd_subtree(args):
     emit(call("GET", f"/templates/{args.id}/subtree", {"path": args.path}))
 
 
+def graph_summary(graph):
+    counts = {}
+    for key in ("blocks", "connections", "template_blocks"):
+        value = graph.get(key)
+        if not isinstance(value, (list, dict)):
+            sys.exit(f"неожиданный формат графа: отсутствует коллекция {key}")
+        counts[key] = len(value)
+    return {"id": graph.get("id"), "hash": graph.get("hash"), **counts}
+
+
+def cmd_graph(args):
+    if args.id < 1 or args.max_blocks < 1:
+        sys.exit("ID и предел числа блоков должны быть положительными")
+
+    # Summary never prints block content. For full output, check the existing
+    # metadata first and the actual graph size after reading it.
+    if not args.summary and not args.force:
+        head = call("GET", f"/templates/{args.id}", {"include": ""})
+        dialect = head.get("dialect")
+        nodes = dialect.get("node_count") if isinstance(dialect, dict) else None
+        if type(nodes) is not int or nodes < 0 or nodes > args.max_blocks:
+            sys.exit("размер шаблона неизвестен или превышает предел. "
+                     "Используйте graph ID --summary или явно --force")
+
+    graph = call("GET", f"/templates/{args.id}/graph")
+    summary = graph_summary(graph)
+    if args.summary:
+        emit(summary)
+    elif not args.force and summary["blocks"] > args.max_blocks:
+        sys.exit("граф превышает предел блоков. Используйте --summary или явно --force")
+    else:
+        emit(graph)
+
+
 def cmd_find(args):
     result = call("GET", f"/templates/{args.id}/find", {
         "type": args.type,
@@ -275,6 +310,14 @@ def main():
     p.add_argument("id", type=int)
     p.add_argument("--path", required=True)
     p.set_defaults(func=cmd_subtree)
+
+    p = sub.add_parser("graph", help="прочитать граф нового конструктора")
+    p.add_argument("id", type=int)
+    p.add_argument("--summary", action="store_true", help="вывести только ID, hash и размеры коллекций")
+    p.add_argument("--max-blocks", dest="max_blocks", type=int, default=150,
+                   help="предел блоков для полного вывода")
+    p.add_argument("--force", action="store_true", help="разрешить полный вывод независимо от размера")
+    p.set_defaults(func=cmd_graph)
 
     p = sub.add_parser("find")
     p.add_argument("id", type=int)

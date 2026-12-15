@@ -18,8 +18,9 @@ description: Разбор, проверка и правка классическ
 ## Выбор режима
 
 Для нового конструктора «Бизнес-процессы 2.0» сначала прочитай
-[references/vibecode-designer.md](references/vibecode-designer.md). Это отдельный
-режим чтения через API Вайбкод с проверкой доступности для конкретного ключа.
+[references/vibecode-designer.md](references/vibecode-designer.md) при работе
+через Вайбкод. Для установленного шлюза используй `bpagent.py graph ID --summary`
+и [references/api.md](references/api.md). У шлюза и Вайбкод разные ключи доступа.
 Не применяй к его графам скрипты `.bpt` или запись через старый шлюз без
 подтверждённой совместимости форматов.
 

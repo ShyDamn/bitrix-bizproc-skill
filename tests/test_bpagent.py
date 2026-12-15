@@ -180,6 +180,49 @@ class RestoreContractTests(unittest.TestCase):
         self.assertEqual(write["headers"]["if-match"], CURRENT_HASH)
         self.assertEqual(write["body"], {"variables": {}, "comment": "contract test"})
 
+    def test_graph_reads_metadata_then_exact_route_with_bearer(self):
+        graph = {"id": 42, "hash": CURRENT_HASH, "blocks": [{"id": "a"}],
+                 "connections": [], "template_blocks": []}
+        self.server.responses = [(200, {"dialect": {"node_count": 1}}), (200, graph)]
+        result = self.run_client("graph", "42")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), graph)
+        self.assertEqual([r["path"] for r in self.server.requests],
+                         ["/gateway.php/templates/42?include=", "/gateway.php/templates/42/graph"])
+        for request in self.server.requests:
+            self.assertEqual(request["method"], "GET")
+            self.assertEqual(request["headers"]["authorization"], "Bearer local-contract-test-only")
+            self.assertIsNone(request["body"])
+
+    def test_graph_large_or_unknown_metadata_is_not_downloaded_without_force(self):
+        for metadata in ({"dialect": {"node_count": 151}}, {}):
+            with self.subTest(metadata=metadata):
+                self.setUp()
+                self.server.responses = [(200, metadata)]
+                result = self.run_client("graph", "42")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(len(self.server.requests), 1)
+
+    def test_graph_summary_reports_counts_without_block_content(self):
+        self.server.responses = [(200, {"id": 42, "hash": CURRENT_HASH,
+            "blocks": [{"secret": "example"}], "connections": [1, 2], "template_blocks": []})]
+        result = self.run_client("graph", "42", "--summary")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"id": 42, "hash": CURRENT_HASH,
+                         "blocks": 1, "connections": 2, "template_blocks": 0})
+        self.assertNotIn("example", result.stdout)
+        self.assertEqual(self.server.requests[0]["path"], "/gateway.php/templates/42/graph")
+
+    def test_graph_api_errors_are_reported_without_retry(self):
+        for status, code in ((422, "CLASSIC_TEMPLATE"), (503, "DESIGNER_UNAVAILABLE")):
+            with self.subTest(status=status):
+                self.setUp()
+                self.server.responses = [(status, {"error": {"code": code}})]
+                result = self.run_client("graph", "42", "--summary")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(str(status), result.stderr)
+                self.assertEqual(len(self.server.requests), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
